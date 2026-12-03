@@ -30,6 +30,8 @@ const COL_REPO_W: usize = 28;
 const COL_NUM_W: usize = 6;
 const COL_AUTHOR_W: usize = 15;
 const COL_APPROVE_W: usize = 11;
+// "approved @" plus room for a login; longer approver lists are truncated.
+const COL_APPROVE_WIDE_W: usize = 24;
 
 const MOUSE_SCROLL_LINES: i32 = 3;
 
@@ -1087,6 +1089,27 @@ mod tests {
                 "zebra row, w={w}"
             );
         }
+    }
+
+    #[test]
+    fn test_list_row_shows_approver_login() {
+        let mut m = model_with_loaded_detail();
+        m.prs[0].review_decision = "APPROVED".into();
+        m.prs[0].approved_by = vec!["alice".into()];
+        m.active_tab = TAB_REVIEWED;
+        m.update(Msg::Resize(120, 12));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 12)).unwrap();
+        term.draw(|f| render(&mut m, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let all: String = (0..12)
+            .map(|y| {
+                (0..120)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(all.contains("approved @alice"), "{all}");
     }
 
     #[test]
