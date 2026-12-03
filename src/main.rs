@@ -167,7 +167,7 @@ async fn play_notify_sound() {
         return;
     }
     let _ = tokio::process::Command::new("afplay")
-        .arg("/System/Library/Sounds/Pop.aiff")
+        .arg("/System/Library/Sounds/Bottle.aiff")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
