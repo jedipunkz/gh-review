@@ -997,23 +997,26 @@ pub(super) fn render_tab_bar(m: &Model) -> Tabs<'static> {
 
 const COL_SPACING: usize = 2;
 
-/// Title column width: what the fixed columns, the one-column highlight
-/// symbol, the six column gaps, and the two border columns leave of `box_w`.
-fn list_title_width(box_w: usize) -> usize {
-    let fixed = 2
-        + 1
-        + COL_MARK_W
-        + COL_TYPE_W
-        + COL_REPO_W
-        + COL_NUM_W
-        + COL_AUTHOR_W
-        + COL_APPROVE_W
-        + COL_SPACING * 6;
-    std::cmp::max(10, box_w.saturating_sub(fixed))
+/// (title, approve) column widths: what the fixed columns, the one-column
+/// highlight symbol, the six column gaps, and the two border columns leave of
+/// `box_w`. The approve column widens to fit approver logins only when the
+/// title still keeps a readable width afterwards.
+fn list_col_widths(box_w: usize) -> (usize, usize) {
+    let fixed =
+        2 + 1 + COL_MARK_W + COL_TYPE_W + COL_REPO_W + COL_NUM_W + COL_AUTHOR_W + COL_SPACING * 6;
+    let approve_w = if box_w.saturating_sub(fixed + COL_APPROVE_WIDE_W) >= 20 {
+        COL_APPROVE_WIDE_W
+    } else {
+        COL_APPROVE_W
+    };
+    (
+        std::cmp::max(10, box_w.saturating_sub(fixed + approve_w)),
+        approve_w,
+    )
 }
 
 fn render_list_frame(m: &Model, f: &mut Frame<'_>, rect: Rect) {
-    let title_w = list_title_width(m.frame_width());
+    let (title_w, approve_w) = list_col_widths(m.frame_width());
     let items = m.visible_pr_indices();
     // Every other row gets a faint band, halfway between the background and
     // the header bar, so it stays distinct from the selection color in every
@@ -1023,7 +1026,7 @@ fn render_list_frame(m: &Model, f: &mut Frame<'_>, rect: Rect) {
         .iter()
         .enumerate()
         .map(|(i, &idx)| {
-            let row = render_pr_row(m, idx, &m.prs[idx], title_w);
+            let row = render_pr_row(m, idx, &m.prs[idx], title_w, approve_w);
             if i % 2 == 1 {
                 row.style(zebra)
             } else {
@@ -1038,7 +1041,7 @@ fn render_list_frame(m: &Model, f: &mut Frame<'_>, rect: Rect) {
         COL_NUM_W,
         title_w,
         COL_AUTHOR_W,
-        COL_APPROVE_W,
+        approve_w,
     ]
     .map(|w| Constraint::Length(w as u16));
     let header = Row::new(["", "Type", "Repository", "#", "Title", "Author", "Approve"]).style(
@@ -1068,7 +1071,13 @@ fn render_list_frame(m: &Model, f: &mut Frame<'_>, rect: Rect) {
     }
 }
 
-fn render_pr_row(m: &Model, idx: usize, pr: &PullRequest, title_w: usize) -> Row<'static> {
+fn render_pr_row(
+    m: &Model,
+    idx: usize,
+    pr: &PullRequest,
+    title_w: usize,
+    approve_w: usize,
+) -> Row<'static> {
     let selected = idx == m.cursor;
     // The table paints the selected row's background; plain or muted columns
     // switch to a foreground that stays readable on it.
@@ -1089,11 +1098,20 @@ fn render_pr_row(m: &Model, idx: usize, pr: &PullRequest, title_w: usize) -> Row
     } else {
         fg(colors::FG)
     };
-    let approve = m.approve_label(pr);
-    let approve_style = match approve {
+    let label = m.approve_label(pr);
+    let approve_style = match label {
         "approved" => fg(colors::GREEN),
         "changes" => fg(colors::RED),
         _ => pick(colors::MUTED, colors::YELLOW),
+    };
+    // Approver logins only fit the wide column; the narrow fallback keeps the
+    // bare label instead of truncating names into noise.
+    let approve = if label == "approved" && !pr.approved_by.is_empty() && approve_w > COL_APPROVE_W
+    {
+        let who: Vec<String> = pr.approved_by.iter().map(|l| format!("@{l}")).collect();
+        pad_right(&format!("{label} {}", who.join(" ")), approve_w)
+    } else {
+        label.to_string()
     };
 
     Row::new(vec![

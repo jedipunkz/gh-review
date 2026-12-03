@@ -109,6 +109,9 @@ pub struct PullRequest {
     /// OPEN / MERGED / CLOSED. Empty (old cache entries) is treated as open.
     #[serde(default)]
     pub state: String,
+    /// Logins whose latest review is APPROVED. Absent in old cache entries.
+    #[serde(default)]
+    pub approved_by: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -155,6 +158,7 @@ impl Default for PullRequest {
             request: String::new(),
             review_decision: String::new(),
             state: String::new(),
+            approved_by: Vec::new(),
         }
     }
 }
@@ -199,6 +203,14 @@ query($q: String!, $after: String) {
         updatedAt
         reviewDecision
         state
+        latestReviews(first: 20) {
+          nodes {
+            state
+            author {
+              login
+            }
+          }
+        }
         repository {
           nameWithOwner
         }
@@ -246,8 +258,15 @@ struct SearchNode {
     #[serde(rename = "reviewDecision")]
     review_decision: Option<String>,
     state: Option<String>,
+    #[serde(rename = "latestReviews")]
+    latest_reviews: Option<ReviewConnection>,
     repository: Option<SearchRepo>,
     author: Option<SearchAuthor>,
+}
+
+#[derive(Deserialize)]
+struct ReviewConnection {
+    nodes: Vec<ReviewNode>,
 }
 
 #[derive(Deserialize)]
@@ -273,6 +292,15 @@ pub fn parse_search_prs_response(out: &[u8], label: &str) -> Result<SearchPRsPag
     let nodes = res.data.search.nodes;
     let mut prs = Vec::with_capacity(nodes.len());
     for item in nodes {
+        let approved_by: Vec<String> = item
+            .latest_reviews
+            .map(|c| c.nodes)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r.state.as_deref() == Some("APPROVED"))
+            .filter_map(|r| r.author.and_then(|a| a.login))
+            .filter(|l| !l.is_empty())
+            .collect();
         prs.push(PullRequest {
             repository: item
                 .repository
@@ -286,6 +314,7 @@ pub fn parse_search_prs_response(out: &[u8], label: &str) -> Result<SearchPRsPag
             request: label.to_string(),
             review_decision: item.review_decision.unwrap_or_default(),
             state: item.state.unwrap_or_default(),
+            approved_by,
         });
     }
     Ok(SearchPRsPage {
@@ -919,6 +948,11 @@ mod tests {
                             "updatedAt": "2026-05-13T01:02:03Z",
                             "reviewDecision": "APPROVED",
                             "state": "MERGED",
+                            "latestReviews": {"nodes": [
+                                {"state": "APPROVED", "author": {"login": "alice"}},
+                                {"state": "CHANGES_REQUESTED", "author": {"login": "bob"}},
+                                {"state": "APPROVED", "author": null}
+                            ]},
                             "repository": {"nameWithOwner": "owner/repo"},
                             "author": {"login": "octocat"}
                         }
@@ -936,6 +970,7 @@ mod tests {
         assert_eq!(pr.repository, "owner/repo");
         assert_eq!(pr.review_decision, "APPROVED");
         assert_eq!(pr.state, "MERGED");
+        assert_eq!(pr.approved_by, vec!["alice".to_string()]);
         let want = SystemTime::UNIX_EPOCH + Duration::from_secs(1778634123);
         assert_eq!(pr.updated_at, want);
     }
