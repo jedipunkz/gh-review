@@ -98,6 +98,7 @@ pub enum Effect {
     LoadHistory { state: HistoryState },
     CheckUpdates { prev_sig: String, prev_count: usize },
     LoadDiff { pr: PullRequest },
+    RefreshDetail { pr: PullRequest },
     Debounce { seq: u64, url: String },
     Approve { pr: PullRequest },
     Comment { pr: PullRequest, body: String },
@@ -707,6 +708,9 @@ impl Model {
             },
             Msg::DiffDone(boxed) => {
                 let DiffDoneMsg { pr, result } = *boxed;
+                if let Ok((detail, _)) = &result {
+                    self.sync_pr_row(detail);
+                }
                 if Some(pr.url.clone()) != self.loading_for_url {
                     return Vec::new();
                 }
@@ -746,10 +750,11 @@ impl Model {
                 self.approved_generation += 1;
                 self.status = format!("approved {}", pr_label(&pr));
                 self.ensure_cursor_visible();
-                match self.refresh_detail_if_needed() {
-                    Some(e) => vec![e],
-                    None => Vec::new(),
-                }
+                // The cached detail and the list row predate the approval;
+                // the refetch's DiffDone updates both.
+                let mut effects = vec![Effect::RefreshDetail { pr }];
+                effects.extend(self.refresh_detail_if_needed());
+                effects
             }
             Msg::CommentDone { pr, body, err } => {
                 self.loading = false;
@@ -869,6 +874,30 @@ impl Model {
             effects.push(e);
         }
         effects
+    }
+
+    /// Copies review state from a freshly fetched detail into its list row,
+    /// so the approve column and the detail cache key follow the detail.
+    fn sync_pr_row(&mut self, detail: &PullRequestDetail) {
+        let Some(row) = self.prs.iter_mut().find(|p| p.url == detail.base.url) else {
+            return;
+        };
+        let approved_by: Vec<String> = detail
+            .reviewers
+            .iter()
+            .filter(|r| r.state == "APPROVED")
+            .map(|r| r.author.clone())
+            .collect();
+        if row.review_decision == detail.base.review_decision
+            && row.approved_by == approved_by
+            && row.updated_at == detail.base.updated_at
+        {
+            return;
+        }
+        row.review_decision = detail.base.review_decision.clone();
+        row.approved_by = approved_by;
+        row.updated_at = detail.base.updated_at;
+        self.prs_version += 1;
     }
 
     pub fn approve_label(&self, pr: &PullRequest) -> &'static str {
@@ -2464,6 +2493,50 @@ diff --git a/notes.zzz b/notes.zzz\n@@ -1 +1 @@\n+plain text";
             [1, 2, 0, 0],
             "approve must refresh tab counts"
         );
+    }
+
+    #[test]
+    fn test_approve_refreshes_list_row_and_detail() {
+        let mut m = model_with_mixed_review_state();
+        m.prs[1].approved_by = vec!["alice".into()];
+        m.active_tab = TAB_REVIEWED;
+        m.cursor = 1;
+        let approved = m.prs[1].clone();
+        m.loading_for_url = Some(approved.url.clone());
+
+        let effects = m.update(Msg::ApproveDone {
+            pr: approved.clone(),
+            err: None,
+        });
+        assert!(
+            matches!(effects.as_slice(), [Effect::RefreshDetail { pr }] if pr.url == approved.url),
+            "{effects:?}"
+        );
+
+        let mut base = approved.clone();
+        base.updated_at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(60);
+        let detail = PullRequestDetail {
+            base,
+            reviewers: vec![
+                crate::gh::ReviewSummary {
+                    author: "alice".into(),
+                    state: "APPROVED".into(),
+                },
+                crate::gh::ReviewSummary {
+                    author: "me".into(),
+                    state: "APPROVED".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        m.update(Msg::DiffDone(Box::new(DiffDoneMsg {
+            pr: approved,
+            result: Ok((detail.clone(), String::new())),
+        })));
+
+        assert_eq!(m.prs[1].approved_by, vec!["alice", "me"]);
+        assert_eq!(m.prs[1].updated_at, detail.base.updated_at);
+        assert_eq!(m.current_detail.as_ref(), Some(&detail));
     }
 
     #[test]
