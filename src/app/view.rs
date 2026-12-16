@@ -998,12 +998,19 @@ pub(super) fn render_tab_bar(m: &Model) -> Tabs<'static> {
 const COL_SPACING: usize = 2;
 
 /// (title, approve) column widths: what the fixed columns, the one-column
-/// highlight symbol, the six column gaps, and the two border columns leave of
+/// highlight symbol, the seven column gaps, and the two border columns leave of
 /// `box_w`. The approve column widens to fit approver logins only when the
 /// title still keeps a readable width afterwards.
 fn list_col_widths(box_w: usize) -> (usize, usize) {
-    let fixed =
-        2 + 1 + COL_MARK_W + COL_TYPE_W + COL_REPO_W + COL_NUM_W + COL_AUTHOR_W + COL_SPACING * 6;
+    let fixed = 2
+        + 1
+        + COL_MARK_W
+        + COL_ME_W
+        + COL_TYPE_W
+        + COL_REPO_W
+        + COL_NUM_W
+        + COL_AUTHOR_W
+        + COL_SPACING * 7;
     let approve_w = if box_w.saturating_sub(fixed + COL_APPROVE_WIDE_W) >= 20 {
         COL_APPROVE_WIDE_W
     } else {
@@ -1036,6 +1043,7 @@ fn render_list_frame(m: &Model, f: &mut Frame<'_>, rect: Rect) {
         .collect();
     let widths = [
         COL_MARK_W,
+        COL_ME_W,
         COL_TYPE_W,
         COL_REPO_W,
         COL_NUM_W,
@@ -1044,7 +1052,17 @@ fn render_list_frame(m: &Model, f: &mut Frame<'_>, rect: Rect) {
         approve_w,
     ]
     .map(|w| Constraint::Length(w as u16));
-    let header = Row::new(["", "Type", "Repository", "#", "Title", "Author", "Approve"]).style(
+    let header = Row::new([
+        "",
+        "Me",
+        "Type",
+        "Repository",
+        "#",
+        "Title",
+        "Author",
+        "Approve",
+    ])
+    .style(
         Style::new()
             .fg(c(colors::MUTED))
             .bg(c(colors::BAR_BG))
@@ -1088,6 +1106,7 @@ fn render_pr_row(
     } else {
         Span::raw("")
     };
+    let me = if m.approved_by_me(pr) { "✅" } else { "" };
     let (type_label, type_color) = if pr.request.contains("@me") {
         ("[me]", colors::CYAN)
     } else {
@@ -1116,6 +1135,7 @@ fn render_pr_row(
 
     Row::new(vec![
         Cell::from(mark),
+        Cell::from(me),
         Cell::from(Span::styled(type_label, fg(type_color))),
         Cell::from(Span::styled(
             pad_right(&pr.repository, COL_REPO_W),

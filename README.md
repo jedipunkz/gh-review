@@ -123,6 +123,8 @@ let you select text anyway while a modifier key is held during the drag
 The list is split into four tabs: `Awaiting Review`, `Reviewed`, `Merged`, and
 `Closed`. A PR counts as reviewed when its GitHub review decision is `APPROVED`,
 or after you approve it from this TUI during the current session.
+The `Me` column shows ✅ on PRs whose latest review from you is an approval, so
+in `Reviewed` a PR without it is one that others approved but you have not.
 
 `Merged` and `Closed` list merged PRs and closed-but-unmerged PRs that you
 reviewed (`reviewed-by:@me`) or that request review from you or your teams.
