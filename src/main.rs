@@ -58,35 +58,15 @@ impl Runtime {
                 if let Some(handle) = self.inflight_load.take() {
                     handle.abort();
                 }
-                let g2 = g.clone();
-                let cache = self.cache.clone();
-                self.inflight_load = Some(tokio::spawn(async move {
-                    let result = gh_review::gh::load_detail_and_diff(&g2, &pr.clone()).await;
-                    if let Ok((_, ref diff)) = result {
-                        // Highlight here, off the UI thread; the render then
-                        // hits the memo instead of stalling the event loop.
-                        let diff = diff.clone();
-                        let _ = tokio::task::spawn_blocking(move || {
-                            gh_review::app::highlighted_diff(&diff);
-                        })
-                        .await;
-                    }
-                    if let Ok((ref detail, ref diff)) = result {
-                        let key =
-                            gh_review::gh::cache_key_of_updated(&pr.url, detail.base.updated_at);
-                        cache.put(
-                            &key,
-                            gh_review::cache::CacheEntry {
-                                detail: detail.clone(),
-                                diff: diff.clone(),
-                            },
-                        );
-                    }
-                    let _ = tx.send(Msg::DiffDone(Box::new(gh_review::app::DiffDoneMsg {
-                        pr,
-                        result: result.map_err(|e| e.to_string()),
-                    })));
-                }));
+                self.inflight_load = Some(tokio::spawn(load_detail(
+                    g.clone(),
+                    self.cache.clone(),
+                    tx,
+                    pr,
+                )));
+            }
+            Effect::RefreshDetail { pr } => {
+                tokio::spawn(load_detail(g.clone(), self.cache.clone(), tx, pr));
             }
             Effect::Debounce { seq, url } => {
                 tokio::spawn(async move {
@@ -136,6 +116,38 @@ impl Runtime {
             }
         }
     }
+}
+
+async fn load_detail(
+    g: Gh,
+    cache: Arc<DetailCache>,
+    tx: mpsc::UnboundedSender<Msg>,
+    pr: gh_review::gh::PullRequest,
+) {
+    let result = gh_review::gh::load_detail_and_diff(&g, &pr).await;
+    if let Ok((_, ref diff)) = result {
+        // Highlight here, off the UI thread; the render then
+        // hits the memo instead of stalling the event loop.
+        let diff = diff.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            gh_review::app::highlighted_diff(&diff);
+        })
+        .await;
+    }
+    if let Ok((ref detail, ref diff)) = result {
+        let key = gh_review::gh::cache_key_of_updated(&pr.url, detail.base.updated_at);
+        cache.put(
+            &key,
+            gh_review::cache::CacheEntry {
+                detail: detail.clone(),
+                diff: diff.clone(),
+            },
+        );
+    }
+    let _ = tx.send(Msg::DiffDone(Box::new(gh_review::app::DiffDoneMsg {
+        pr,
+        result: result.map_err(|e| e.to_string()),
+    })));
 }
 
 async fn copy_url(url: &str) -> std::io::Result<()> {
