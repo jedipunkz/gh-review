@@ -96,6 +96,7 @@ fn detail() -> PullRequestDetail {
             review_decision: "REVIEW_REQUIRED".into(),
             state: "OPEN".into(),
             approved_by: Vec::new(),
+            viewer_approved: false,
         },
         body: body().to_string(),
         ..Default::default()

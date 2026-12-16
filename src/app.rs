@@ -25,6 +25,8 @@ pub const DETAIL_LOAD_DEBOUNCE: std::time::Duration = std::time::Duration::from_
 pub const UPDATE_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 const COL_MARK_W: usize = 3;
+// "✅" is two cells wide.
+const COL_ME_W: usize = 2;
 const COL_TYPE_W: usize = 6;
 const COL_REPO_W: usize = 28;
 const COL_NUM_W: usize = 6;
@@ -296,6 +298,11 @@ impl Model {
 
     pub fn is_reviewed(&self, pr: &PullRequest) -> bool {
         self.approved.contains(&pr.url) || pr.review_decision == "APPROVED"
+    }
+
+    /// The viewer approved it: per GitHub, or with `a` in this session.
+    pub fn approved_by_me(&self, pr: &PullRequest) -> bool {
+        pr.viewer_approved || self.approved.contains(&pr.url)
     }
 
     pub fn tab_of(&self, pr: &PullRequest) -> usize {
@@ -1121,18 +1128,39 @@ mod tests {
     }
 
     #[test]
+    fn test_list_row_marks_my_approval() {
+        let mut m = model_with_mixed_review_state();
+        m.prs[1].viewer_approved = true;
+        m.active_tab = TAB_REVIEWED;
+        m.approved.insert(m.prs[0].url.clone());
+        m.update(Msg::Resize(120, 12));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 12)).unwrap();
+        term.draw(|f| render(&mut m, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let row =
+            |y: u16| -> String { (0..120).map(|x| buf[(x, y)].symbol().to_string()).collect() };
+        // Rows 3 and 4: PR 1 (approved here with `a`) and PR 2 (per GitHub).
+        assert!(row(2).contains("Me"), "{}", row(2));
+        assert!(row(3).contains("✅"), "{}", row(3));
+        assert!(row(4).contains("✅"), "{}", row(4));
+
+        m.prs[1].viewer_approved = false;
+        assert!(!m.approved_by_me(&m.prs[1]));
+    }
+
+    #[test]
     fn test_list_row_shows_approver_login() {
         let mut m = model_with_loaded_detail();
         m.prs[0].review_decision = "APPROVED".into();
         m.prs[0].approved_by = vec!["alice".into()];
         m.active_tab = TAB_REVIEWED;
-        m.update(Msg::Resize(120, 12));
-        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 12)).unwrap();
+        m.update(Msg::Resize(124, 12));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(124, 12)).unwrap();
         term.draw(|f| render(&mut m, f)).unwrap();
         let buf = term.backend().buffer().clone();
         let all: String = (0..12)
             .map(|y| {
-                (0..120)
+                (0..124)
                     .map(|x| buf[(x, y)].symbol().to_string())
                     .collect::<String>()
             })

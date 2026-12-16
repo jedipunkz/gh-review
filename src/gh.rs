@@ -112,6 +112,9 @@ pub struct PullRequest {
     /// Logins whose latest review is APPROVED. Absent in old cache entries.
     #[serde(default)]
     pub approved_by: Vec<String>,
+    /// The viewer's latest review is APPROVED. Absent in old cache entries.
+    #[serde(default)]
+    pub viewer_approved: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -159,6 +162,7 @@ impl Default for PullRequest {
             review_decision: String::new(),
             state: String::new(),
             approved_by: Vec::new(),
+            viewer_approved: false,
         }
     }
 }
@@ -203,6 +207,9 @@ query($q: String!, $after: String) {
         updatedAt
         reviewDecision
         state
+        viewerLatestReview {
+          state
+        }
         latestReviews(first: 20) {
           nodes {
             state
@@ -258,6 +265,8 @@ struct SearchNode {
     #[serde(rename = "reviewDecision")]
     review_decision: Option<String>,
     state: Option<String>,
+    #[serde(rename = "viewerLatestReview")]
+    viewer_latest_review: Option<ReviewNode>,
     #[serde(rename = "latestReviews")]
     latest_reviews: Option<ReviewConnection>,
     repository: Option<SearchRepo>,
@@ -292,6 +301,9 @@ pub fn parse_search_prs_response(out: &[u8], label: &str) -> Result<SearchPRsPag
     let nodes = res.data.search.nodes;
     let mut prs = Vec::with_capacity(nodes.len());
     for item in nodes {
+        let viewer_approved = item
+            .viewer_latest_review
+            .is_some_and(|r| r.state.as_deref() == Some("APPROVED"));
         let approved_by: Vec<String> = item
             .latest_reviews
             .map(|c| c.nodes)
@@ -315,6 +327,7 @@ pub fn parse_search_prs_response(out: &[u8], label: &str) -> Result<SearchPRsPag
             review_decision: item.review_decision.unwrap_or_default(),
             state: item.state.unwrap_or_default(),
             approved_by,
+            viewer_approved,
         });
     }
     Ok(SearchPRsPage {
@@ -948,6 +961,7 @@ mod tests {
                             "updatedAt": "2026-05-13T01:02:03Z",
                             "reviewDecision": "APPROVED",
                             "state": "MERGED",
+                            "viewerLatestReview": {"state": "APPROVED"},
                             "latestReviews": {"nodes": [
                                 {"state": "APPROVED", "author": {"login": "alice"}},
                                 {"state": "CHANGES_REQUESTED", "author": {"login": "bob"}},
@@ -971,6 +985,7 @@ mod tests {
         assert_eq!(pr.review_decision, "APPROVED");
         assert_eq!(pr.state, "MERGED");
         assert_eq!(pr.approved_by, vec!["alice".to_string()]);
+        assert!(pr.viewer_approved);
         let want = SystemTime::UNIX_EPOCH + Duration::from_secs(1778634123);
         assert_eq!(pr.updated_at, want);
     }
@@ -982,6 +997,7 @@ mod tests {
             "request":"@me","review_decision":""}"#;
         let pr: PullRequest = serde_json::from_str(old).unwrap();
         assert_eq!(pr.state, "");
+        assert!(!pr.viewer_approved);
     }
 
     #[test]
