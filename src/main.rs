@@ -65,6 +65,8 @@ impl Runtime {
                     pr,
                 )));
             }
+            // Not tracked in inflight_load: neither aborts nor is aborted
+            // by the cursor's load.
             Effect::RefreshDetail { pr } => {
                 tokio::spawn(load_detail(g.clone(), self.cache.clone(), tx, pr));
             }

@@ -95,41 +95,17 @@ pub struct MatchesCache {
 #[derive(Debug, Clone)]
 pub enum Effect {
     LoadPRs,
-    LoadHistory {
-        state: HistoryState,
-    },
-    CheckUpdates {
-        prev_sig: String,
-        prev_count: usize,
-    },
-    LoadDiff {
-        pr: PullRequest,
-    },
-    /// Like LoadDiff, but neither aborts nor is aborted by the cursor's load.
-    RefreshDetail {
-        pr: PullRequest,
-    },
-    Debounce {
-        seq: u64,
-        url: String,
-    },
-    Approve {
-        pr: PullRequest,
-    },
-    Comment {
-        pr: PullRequest,
-        body: String,
-    },
-    CopyURL {
-        pr: PullRequest,
-    },
+    LoadHistory { state: HistoryState },
+    CheckUpdates { prev_sig: String, prev_count: usize },
+    LoadDiff { pr: PullRequest },
+    RefreshDetail { pr: PullRequest },
+    Debounce { seq: u64, url: String },
+    Approve { pr: PullRequest },
+    Comment { pr: PullRequest, body: String },
+    CopyURL { pr: PullRequest },
     PlaySound,
-    DismissPopup {
-        id: u64,
-    },
-    PrefetchHint {
-        prs: Vec<PullRequest>,
-    },
+    DismissPopup { id: u64 },
+    PrefetchHint { prs: Vec<PullRequest> },
 }
 
 pub enum Msg {
